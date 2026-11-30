@@ -65,6 +65,7 @@ nav #sair{min-width:56px;color:#b07a75}
 #fsal .duo .ln:first-child{flex-direction:column;align-items:flex-start;gap:5px}#fsal .duo .tag{padding:3px 9px;font-size:11.5px}#fsal .duo .ln:first-child small{font-size:11px}
 #fsal .duo .big{font-size:27px;margin:8px 0 10px;overflow-wrap:anywhere}#fsal .duo .row{flex-direction:column;gap:6px}#fsal .duo .row small{font-size:11px}#fsal .duo .row b{font-size:14px}
 #fsal .duo .ln{font-size:12.5px;gap:6px}#fsal .duo .ln span{min-width:0;overflow-wrap:anywhere}#fsal .duo .row+.ln{margin-top:10px;padding-top:10px}
+#fsal .box.fat{margin-bottom:12px}#fsal .box.fat .big{font-size:32px;margin:6px 0 8px}#fsal .box.fat>small{display:block;color:#9a9da5;margin:6px 0 10px}
 #fsal .tag{display:inline-block;padding:4px 12px;border-radius:999px;font-size:12.5px;font-weight:800;letter-spacing:.01em}
 #fsal .box.cr{border-color:#4a3a2e;background:linear-gradient(165deg,#241d17 0%,#17181a 72%)}#fsal .box.cr .ln{border-color:#4a3a2e}#fsal .tag.cred{background:#ffffff1a;color:#f3d9c6}#fsal .tag.empresa{background:#e8742f26;color:var(--br2)}#fsal .tag.casa{background:#ffffff1a;color:#e6e6e8}
 #fsal .row+.ln{border-top:1px solid #4d2c1c;margin-top:12px;padding-top:12px}
@@ -211,9 +212,12 @@ async function enviar(){const{data:{session}}=await sb.auth.getSession();const r
  try{const{data,error}=await sb.functions.invoke('ia',{body:{texto:$('#txt').value,imagem:fotoB64,mime:fotoMime,quem:localStorage.nome,soCasa:MAE}});if(error)throw error;mostrar(data)}catch(e){r.textContent='Erro: '+e.message}}
 function resp(x){$('#txt').value=($('#txt').value+' '+x+'.').trim();enviar()}
 function mostrar(j){pend=j;QP['#txt']=j.acao=='pergunta';const r=$('#res');if(j.acao=='pergunta'){const q=/empresa ou .*casa|casa ou .*empresa/i.test(j.pergunta);r.innerHTML=j.pergunta+(q?'<div class="row"><button onclick="resp(\'empresa\')">Empresa</button><button onclick="resp(\'casa\')">Casa</button></div>':' <small>Toque em 🎤 Falar e responda: o que você já disse fica guardado.</small>');return}
- if(j.acao!='lembrete'&&!MAE&&!/casa|pess/.test(norm(j.escopo))&&!['funcionarios','saldo_inicial'].includes(j.categoria)&&!(j.caixa=='caixa'||(j.caixa=='credito'&&j.cred_loja)))return pedeCaixa(j);
- r.innerHTML=(j.acao=='lembrete'?`🔔 ${j.titulo}<br><small>${new Date(j.quando).toLocaleString('pt-BR')}</small>`:`<b class="${j.tipo=='entrada'?'e':'s2'}">${j.tipo=='entrada'?'Entrada':'Saída'} ${brl(j.valor)}</b><br>${j.escopo} · ${j.categoria||''} · ${j.loja||''} · ${j.forma||''}${j.caixa=='credito'?'<br><b>Crédito em loja: '+esc(j.cred_loja)+'</b>':''}<br><small>${j.pessoa} · ${j.data}</small>`)+'<button id="ok">Confirmar</button>';
+ if(j.acao!='lembrete'&&/sai/.test(norm(j.tipo))&&norm(j.forma)=='credito'&&j.fatura===undefined&&!['funcionarios','saldo_inicial'].includes(j.categoria))return pedeFatura(j);
+ if(j.acao!='lembrete'&&!j.fatura&&!MAE&&!/casa|pess/.test(norm(j.escopo))&&!['funcionarios','saldo_inicial'].includes(j.categoria)&&!(j.caixa=='caixa'||(j.caixa=='credito'&&j.cred_loja)))return pedeCaixa(j);
+ r.innerHTML=(j.acao=='lembrete'?`🔔 ${j.titulo}<br><small>${new Date(j.quando).toLocaleString('pt-BR')}</small>`:`<b class="${j.tipo=='entrada'?'e':'s2'}">${j.tipo=='entrada'?'Entrada':'Saída'} ${brl(j.valor)}</b><br>${j.escopo} · ${j.categoria||''} · ${j.loja||''} · ${j.forma||''}${j.caixa=='credito'?'<br><b>Crédito em loja: '+esc(j.cred_loja)+'</b>':''}${j.fatura?'<br><b>Compra no cartão: desconta do caixa só ao pagar a fatura</b>':''}<br><small>${j.pessoa} · ${j.data}</small>`)+'<button id="ok">Confirmar</button>';
  $('#ok').onclick=salvar}
+function pedeFatura(j){$('#res').innerHTML=`<b class="s2">Saída ${brl(Number(String(j.valor).replace(',','.'))||0)}</b><br>Compra no cartão de crédito. Quando sai do caixa?<div class="row"><button onclick="escFat(true)">Só ao pagar a fatura</button><button class="s" onclick="escFat(false)">Descontar agora</button></div>`}
+function escFat(v){if(!pend)return;pend.fatura=v;mostrar(pend)}
 function pedeCaixa(j){const ent=/entr/.test(norm(j.tipo));
  $('#res').innerHTML=`<b class="${ent?'e':'s2'}">${ent?'Entrada':'Saída'} ${brl(Number(String(j.valor).replace(',','.'))||0)}</b><br>${ent?'Entrou no caixa da empresa ou em crédito em loja?':'Saiu do caixa da empresa ou do crédito em loja?'}<div class="row"><button onclick="escCx('caixa')">Caixa da empresa</button><button onclick="escCx('credito')">Crédito em loja</button></div>`}
 async function escCx(k){if(!pend)return;if(k=='caixa'){pend.caixa='caixa';return mostrar(pend)}
@@ -224,19 +228,29 @@ async function salvar(){const j=pend;let er;
  if(MAE&&j.acao=='lembrete')return alert('Este usuário não tem lembretes.');
  if(j.acao=='lembrete')({error:er}=await sb.from('lembretes').insert({titulo:j.titulo,quando:j.quando,aviso:j.quando}));
  else{const{acao,pergunta,titulo,quando,hora,funcionario,...l}=j;const sem=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
- l.tipo=/entr/.test(sem(l.tipo))?'entrada':'saida';l.escopo=(MAE||/casa|pess/.test(sem(l.escopo)))?'casa':'empresa';l.forma=sem(l.forma);l.valor=Number(String(l.valor).replace(',','.'))||0;if(l.escopo!='empresa'||l.caixa!='credito'||!String(l.cred_loja||'').trim()){delete l.caixa;delete l.cred_loja}else l.cred_loja=String(l.cred_loja).trim();
+ l.tipo=/entr/.test(sem(l.tipo))?'entrada':'saida';l.escopo=(MAE||/casa|pess/.test(sem(l.escopo)))?'casa':'empresa';l.forma=sem(l.forma);l.valor=Number(String(l.valor).replace(',','.'))||0;const fat=l.fatura&&l.tipo=='saida';delete l.fatura;if(fat){l.caixa='fatura';delete l.cred_loja}else if(l.escopo!='empresa'||l.caixa!='credito'||!String(l.cred_loja||'').trim()){delete l.caixa;delete l.cred_loja}else l.cred_loja=String(l.cred_loja).trim();
  if(!/^\d{4}-\d{2}-\d{2}$/.test(l.data||''))l.data=new Date(Date.now()-3*36e5).toISOString().slice(0,10);
  l.nota=foto;if(funcionario||l.categoria=='funcionarios'){try{await carregaEq();const f=achaF(funcionario||l.loja||'');if(f){l.func_id=f.id;l.loja=f.nome}}catch(e){}}$('#mes').value=l.data.slice(0,7);({error:er}=await sb.from('lancamentos').insert(l))}
  if(er)return alert(er.message);$('#res').textContent='Salvo ✔ Veja na aba Financeiro.';$('#txt').value='';QP['#txt']=false;foto=fotoB64=null;pend=null}
-let FD=[],CRED=[],VW='resumo';
+let FD=[],CRED=[],FAT=[],VW='resumo';
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sum=L=>L.reduce((t,x)=>t+Number(x.valor||0),0);
 async function fin(){const m=$('#mes').value,ini=m+'-01',d=new Date(ini+'T12:00');d.setMonth(d.getMonth()+1);const fim=d.toISOString().slice(0,10);
  const{data,error}=await sb.from('lancamentos').select('*').gte('data',ini).lt('data',fim).order('data',{ascending:false}).order('criado',{ascending:false});
- if(error){$('#fout').textContent=error.message;return}FD=data||[];CRED=[];if(!MAE){try{CRED=await todos(()=>sb.from('lancamentos').select('tipo,valor,cred_loja').eq('caixa','credito'))}catch(e){}}
+ if(error){$('#fout').textContent=error.message;return}FD=(data||[]).filter(x=>x.caixa!='fatura');FAT=[];try{FAT=await todos(()=>sb.from('lancamentos').select('*').eq('caixa','fatura').order('data'))}catch(e){}CRED=[];if(!MAE){try{CRED=await todos(()=>sb.from('lancamentos').select('tipo,valor,cred_loja').eq('caixa','credito'))}catch(e){}}
  if(!['semana','ano','contador'].includes(VW)){const d=$('#dia').value,b=norm($('#busca').value);if(d)FD=FD.filter(x=>x.data==d);if(b)FD=FD.filter(x=>norm([x.loja,x.descricao,x.categoria,x.pessoa,x.forma,x.cred_loja,x.valor,String(x.valor).replace('.',',')].join(' ')).includes(b))}
  vista()}
 function por(L,k){const o={};L.forEach(x=>o[x[k]||'—']=(o[x[k]||'—']||0)+Number(x.valor));const e=Object.entries(o).sort((a,b)=>b[1]-a[1]);return e.length?e.map(([a,b])=>`<div class="ln"><span>${esc(a)}</span><b>${brl(b)}</b></div>`).join(''):'<small>Sem dados.</small>'}
+function fatBox(){if(!FAT.length)return'';const t=sum(FAT),pe=sum(FAT.filter(x=>x.escopo=='empresa')),pc=t-pe;
+ return `<div class="box fat"><div class="ln"><span class="tag cred">Fatura do cartão</span><small>${FAT.length} compra${FAT.length>1?'s':''} a pagar</small></div><div class="big s2">${brl(t)}</div>${pe&&pc?`<div class="ln"><span>Empresa</span><b>${brl(pe)}</b></div><div class="ln"><span>Casa</span><b>${brl(pc)}</b></div>`:''}<small>Compras no crédito que ainda não saíram do caixa. Descontam quando você pagar a fatura.</small><button class="s" onclick="pagaFat()">Ver compras e pagar fatura</button></div>`}
+function pagaFat(){if(!FAT.length){$('#ed').hidden=true;return}
+ const rows=FAT.slice().sort((a,b)=>a.data<b.data?-1:1);
+ $('#edbox').innerHTML=`<h3>Fatura do cartão</h3><small>Marque as compras desta fatura. Ao pagar, elas saem do caixa na data do pagamento.</small>${rows.map(x=>`<div class="ln" style="gap:8px;align-items:flex-start"><input type="checkbox" class="fk" value="${x.id}" data-v="${x.valor}" checked onchange="fatTot()" style="width:auto;flex:none;margin-top:4px"><span style="flex:1;min-width:0">${esc(x.loja||x.descricao||'Compra')}<br><small>${dBR(x.data).slice(0,5)} · ${x.escopo=='casa'?'Casa':'Empresa'} · ${esc(x.categoria||'—')}</small></span><span style="text-align:right"><b class="s2">${brl(x.valor)}</b><br><a href="#" onclick="delFat('${x.id}');return false"><small>Apagar</small></a></span></div>`).join('')}<small>Data do pagamento</small><input id="fp_d" type="date" value="${hoje()}"><div class="box"><small>Total a pagar</small><div class="big" id="fp_t"></div></div><div class="row"><button class="s" onclick="$('#ed').hidden=true">Cancelar</button><button onclick="pagarFat()">Pagar fatura</button></div>`;fatTot();$('#ed').hidden=false}
+function fatTot(){$('#fp_t').textContent=brl([...document.querySelectorAll('.fk:checked')].reduce((t,c)=>t+Number(c.dataset.v),0))}
+async function pagarFat(){const ids=[...document.querySelectorAll('.fk:checked')].map(c=>c.value);if(!ids.length)return alert('Marque ao menos uma compra.');const d=$('#fp_d').value||hoje();
+ for(const id of ids){const x=FAT.find(v=>v.id==id);if(!x)continue;const{error}=await sb.from('lancamentos').update({caixa:null,data_compra:x.data,data:d,descricao:((x.descricao||'')+' · compra no cartão em '+dBR(x.data)).replace(/^ · /,'')}).eq('id',id);if(error)return alert(error.message)}
+ $('#ed').hidden=true;$('#mes').value=d.slice(0,7);fin()}
+async function delFat(id){if(!confirm('Apagar esta compra?'))return;const{error}=await sb.from('lancamentos').delete().eq('id',id);if(error)return alert(error.message);await fin();pagaFat()}
 function credBox(){const o={};CRED.forEach(x=>{const n=x.cred_loja||'Sem nome';o[n]=(o[n]||0)+(x.tipo=='entrada'?1:-1)*Number(x.valor)});const tot=Object.values(o).reduce((a,b)=>a+b,0);
  const mc=FD.filter(x=>x.escopo=='empresa'&&x.caixa=='credito'),me=sum(mc.filter(x=>x.tipo=='entrada')),ms=sum(mc.filter(x=>x.tipo=='saida'));
  const ln=Object.entries(o).filter(([,v])=>Math.abs(v)>=.005).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`<div class="ln"><span>${esc(n)}</span><b class="${v>=0?'e':'s2'}">${brl(v)}</b></div>`).join('');
@@ -246,7 +260,7 @@ function vista(){document.querySelectorAll('#chips button').forEach(b=>b.classLi
  const per=$('#dia').value?'Saldo do dia '+dBR($('#dia').value):$('#busca').value?'Saldo da busca':'Saldo do mês';
  const blk=(nome,k,cl)=>{const l=FD.filter(x=>x.escopo==k&&!(k=='empresa'&&x.caixa=='credito')),e=sum(l.filter(x=>x.tipo=='entrada'&&x.categoria!='saldo_inicial')),si=sum(l.filter(x=>x.categoria=='saldo_inicial')),s2=sum(l.filter(x=>x.tipo=='saida')),sd=e+si-s2;
   return `<div class="box ${cl}"><div class="ln"><span class="tag ${k}">${nome}</span><small>${per}</small></div><div class="big ${sd>=0?'e':'s2'}">${brl(sd)}</div><div class="row"><div><small>Entradas</small><br><b class="e">${brl(e)}</b></div><div><small>Saídas</small><br><b class="s2">${brl(s2)}</b></div></div>${si?`<div class="ln"><span>Saldo inicial</span><b>${brl(si)}</b></div>`:''}${k=='empresa'?`<div class="ln"><span>Caixa da empresa</span><b class="${sd>=0?'e':'s2'}">${sd>=0?'no verde':'no vermelho'}</b></div>`:''}</div>`};
- $('#fsal').innerHTML=(MAE?'':'<div class="duo">'+blk('Empresa · caixa','empresa','emp')+credBox()+'</div>')+blk('Casa','casa','');
+ $('#fsal').innerHTML=(MAE?'':'<div class="duo">'+blk('Empresa · caixa','empresa','emp')+credBox()+'</div>')+fatBox()+blk('Casa','casa','');
  if(['semana','ano','contador'].includes(VW))return especial();
  let L=FD,h='';
  if(VW=='resumo'){for(const k of(MAE?['casa']:['empresa','casa'])){const l=FD.filter(x=>x.escopo==k&&!(k=='empresa'&&x.caixa=='credito')),e=sum(l.filter(x=>x.tipo=='entrada'&&x.categoria!='saldo_inicial')),si=sum(l.filter(x=>x.categoria=='saldo_inicial')),sx=sum(l.filter(x=>x.tipo=='saida'));
@@ -407,7 +421,7 @@ async function verNota(n){const{data,error}=await sb.storage.from('notas').creat
 let CSVL=[],CSVN='';const csvb=()=>baixaCSV(CSVL,CSVN);
 async function especial(){const o=$('#fout');o.textContent='Carregando…';const H=hoje();
  try{
- if(VW=='semana'){$('#fsal').innerHTML='';const ini=addD(H,-6),L=await todos(()=>sb.from('lancamentos').select('*').gte('data',ini).lte('data',H).order('data',{ascending:false}).order('criado'));FD=L;
+ if(VW=='semana'){$('#fsal').innerHTML='';const ini=addD(H,-6),L=await todos(()=>sb.from('lancamentos').select('*').gte('data',ini).lte('data',H).order('data',{ascending:false}).order('criado')).then(r=>r.filter(x=>x.caixa!='fatura'));FD=L;
   const en=L.filter(x=>x.tipo=='entrada'),sa=L.filter(x=>x.tipo=='saida'),em=L.filter(x=>x.escopo=='empresa'),emc=em.filter(x=>x.caixa!='credito'),cx=sum(emc.filter(x=>x.tipo=='entrada'))-sum(emc.filter(x=>x.tipo=='saida'));
   const{data:lm}=await sb.from('lembretes').select('titulo,quando').eq('user_id',UID).eq('feito',false).lte('quando',at(addD(H,8),'00:00')).order('quando');
   const top=sa.slice().sort((a,b)=>b.valor-a.valor).slice(0,5);
@@ -416,7 +430,7 @@ async function especial(){const o=$('#fout');o.textContent='Carregando…';const
   <div class="box"><b>Saídas por categoria</b>${por(sa,'categoria')}</div><div class="box"><b>Próximos 7 dias</b>${(lm||[]).length?lm.map(x=>`<div class="ln"><span>${esc(x.titulo)}</span><small>${fq(x.quando)}</small></div>`).join(''):'<small>Nada marcado.</small>'}</div>
   <button id="sug">💡 Sugestões da secretária</button><div id="sugt" class="box" hidden></div><h3>Lançamentos</h3>`+(L.length?L.map(card).join(''):'<small>Nada nos últimos 7 dias.</small>');
   $('#sug').onclick=async()=>{const t=$('#sugt');t.hidden=false;t.textContent='Analisando…';try{const{data,error}=await sb.functions.invoke('ia',{body:{texto:JSON.stringify(window.RES),quem:localStorage.nome,modo:'analise'}});if(error)throw error;t.textContent=data.texto||data.pergunta||'Sem sugestões.'}catch(e){t.textContent='Erro: '+e.message}}}
- else if(VW=='ano'){$('#fsal').innerHTML='';const ano=$('#mes').value.slice(0,4),L=await todos(()=>sb.from('lancamentos').select('*').gte('data',ano+'-01-01').lt('data',(+ano+1)+'-01-01').order('data').order('criado'));CSVL=L;CSVN='mapa-anual-'+ano+'.csv';
+ else if(VW=='ano'){$('#fsal').innerHTML='';const ano=$('#mes').value.slice(0,4),L=await todos(()=>sb.from('lancamentos').select('*').gte('data',ano+'-01-01').lt('data',(+ano+1)+'-01-01').order('data').order('criado')).then(r=>r.filter(x=>x.caixa!='fatura'));CSVL=L;CSVN='mapa-anual-'+ano+'.csv';
   const M=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];let ten=0,tsa=0;
   const rows=M.map((n,i)=>{const l=L.filter(x=>x.data.slice(5,7)==String(i+1).padStart(2,'0')),e=sum(l.filter(x=>x.tipo=='entrada'&&x.categoria!='saldo_inicial')),s=sum(l.filter(x=>x.tipo=='saida'));ten+=e;tsa+=s;return`<tr><td>${n}</td><td class="e">${brl(e)}</td><td class="s2">${brl(s)}</td><td>${brl(e-s)}</td></tr>`}).join('');
   const em=L.filter(x=>x.escopo=='empresa'),saE=em.filter(x=>x.tipo=='saida');
@@ -590,7 +604,7 @@ async function gerarXLSX(R,D,ano,mesSel,agora,S){S=(S||[]).slice().sort((a,b)=>a
 async function carregaXL(){if(window.ExcelJS)return;await new Promise((ok,no)=>{const t=document.createElement('script');t.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';t.onload=ok;t.onerror=()=>no(new Error('sem internet para carregar o gerador de planilhas'));document.head.appendChild(t)})}
 async function baixaXL(){const b=$('#xlb'),t=b.textContent;b.disabled=true;b.textContent='Gerando a planilha…';
  try{await carregaXL();const mes=$('#mes').value,ano=mes.slice(0,4);
-  const L=await todos(()=>sb.from('lancamentos').select('*').eq('escopo','empresa').gte('data',(ano-1)+'-01-01').lt('data',(+ano+1)+'-01-01').order('data').order('criado'));
+  const L=await todos(()=>sb.from('lancamentos').select('*').eq('escopo','empresa').gte('data',(ano-1)+'-01-01').lt('data',(+ano+1)+'-01-01').order('data').order('criado')).then(r=>r.filter(x=>x.caixa!='fatura'));
   const buf=await gerarXLSX(L.filter(x=>x.tipo=='entrada'&&x.categoria!='saldo_inicial'),L.filter(x=>x.tipo=='saida'),ano,mes,new Date(),L.filter(x=>x.categoria=='saldo_inicial'));
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download='Macena-Moveis-Planejados-Financeiro-'+ano+'.xlsx';a.click();b.textContent='Planilha gerada'}
  catch(e){alert('Não consegui gerar a planilha: '+e.message);b.textContent=t}
