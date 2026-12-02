@@ -234,12 +234,12 @@ async function salvar2(){const j=pend;let er;
  if(!/^\d{4}-\d{2}-\d{2}$/.test(l.data||''))l.data=new Date(Date.now()-3*36e5).toISOString().slice(0,10);
  l.nota=foto;if(funcionario||l.categoria=='funcionarios'){try{await carregaEq();const f=achaF(funcionario||l.loja||'');if(f){l.func_id=f.id;l.loja=f.nome}}catch(e){}}$('#mes').value=l.data.slice(0,7);({error:er}=await sb.from('lancamentos').insert(l))}
  if(er)return alert(er.message);$('#res').textContent='Salvo ✔ Veja na aba Financeiro.';$('#txt').value='';QP['#txt']=false;foto=fotoB64=null;pend=null}
-let FD=[],CRED=[],FAT=[],FSEQ=0,VW='resumo';const busy=async f=>{if(busy.on)return;busy.on=1;try{return await f()}finally{busy.on=0}};
+let FD=[],CRED=[],FAT=[],ALL=null,FSEQ=0,VW='resumo';const busy=async f=>{if(busy.on)return;busy.on=1;try{return await f()}finally{busy.on=0}};
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const sum=L=>L.reduce((t,x)=>t+Number(x.valor||0),0);
 async function fin(){const my=++FSEQ,m=$('#mes').value,ini=m+'-01',d=new Date(ini+'T12:00');d.setMonth(d.getMonth()+1);const fim=d.toISOString().slice(0,10);
  const{data,error}=await sb.from('lancamentos').select('*').gte('data',ini).lt('data',fim).order('data',{ascending:false}).order('criado',{ascending:false});
- if(error){$('#fout').textContent=error.message;return}let fd=(data||[]).filter(x=>x.caixa!='fatura'),fat=[],cred=[];try{fat=await todos(()=>sb.from('lancamentos').select('*').eq('caixa','fatura').order('data'))}catch(e){}if(!MAE){try{cred=await todos(()=>sb.from('lancamentos').select('id,tipo,valor,cred_loja').eq('caixa','credito').order('data').order('id'))}catch(e){}}if(my!=FSEQ)return;FD=fd;FAT=fat;CRED=cred;
+ if(error){$('#fout').textContent=error.message;return}let fd=(data||[]).filter(x=>x.caixa!='fatura'),fat=[],cred=[],all=null;try{all=(await todos(()=>sb.from('lancamentos').select('tipo,valor,escopo,caixa,categoria').order('id'))).filter(x=>x.caixa!='fatura')}catch(e){}try{fat=await todos(()=>sb.from('lancamentos').select('*').eq('caixa','fatura').order('data'))}catch(e){}if(!MAE){try{cred=await todos(()=>sb.from('lancamentos').select('id,tipo,valor,cred_loja').eq('caixa','credito').order('data').order('id'))}catch(e){}}if(my!=FSEQ)return;FD=fd;FAT=fat;CRED=cred;ALL=all;
  if(!['semana','ano','contador'].includes(VW)){const d=$('#dia').value,b=norm($('#busca').value);if(d)FD=FD.filter(x=>x.data==d);if(b)FD=FD.filter(x=>norm([x.loja,x.descricao,x.categoria,x.pessoa,x.forma,x.cred_loja,x.valor,String(x.valor).replace('.',',')].join(' ')).includes(b))}
  vista()}
 function por(L,k){const o={};L.forEach(x=>o[x[k]||'—']=(o[x[k]||'—']||0)+Number(x.valor));const e=Object.entries(o).sort((a,b)=>b[1]-a[1]);return e.length?e.map(([a,b])=>`<div class="ln"><span>${esc(a)}</span><b>${brl(b)}</b></div>`).join(''):'<small>Sem dados.</small>'}
@@ -254,14 +254,14 @@ async function pagarFat(){const ids=[...document.querySelectorAll('.fk:checked')
  $('#ed').hidden=true;$('#mes').value=d.slice(0,7);fin()}
 async function delFat(id){if(!confirm('Apagar esta compra?'))return;const{error}=await sb.from('lancamentos').delete().eq('id',id);if(error)return alert(error.message);await fin();pagaFat()}
 function credBox(){const o={};CRED.forEach(x=>{const n=x.cred_loja||'Sem nome';o[n]=(o[n]||0)+(x.tipo=='entrada'?1:-1)*Number(x.valor)});const tot=Object.values(o).reduce((a,b)=>a+b,0);
- const mc=FD.filter(x=>x.escopo=='empresa'&&x.caixa=='credito'),me=sum(mc.filter(x=>x.tipo=='entrada')),ms=sum(mc.filter(x=>x.tipo=='saida'));
+ const me=sum(CRED.filter(x=>x.tipo=='entrada')),ms=sum(CRED.filter(x=>x.tipo=='saida'));
  const ln=Object.entries(o).filter(([,v])=>Math.abs(v)>=.005).sort((a,b)=>b[1]-a[1]).map(([n,v])=>`<div class="ln"><span>${esc(n)}</span><b class="${v>=0?'e':'s2'}">${brl(v)}</b></div>`).join('');
  return `<div class="box cr"><div class="ln"><span class="tag cred">Crédito em lojas</span><small>Saldo acumulado</small></div><div class="big ${tot>=0?'e':'s2'}">${brl(tot)}</div>${ln||'<small>Nenhum crédito em loja ainda.</small>'}<div class="row"><div><small>Entradas</small><br><b class="e">${brl(me)}</b></div><div><small>Saídas</small><br><b class="s2">${brl(ms)}</b></div></div></div>`}
 function vista(){document.querySelectorAll('#chips button').forEach(b=>b.classList.toggle('on',b.dataset.v==VW));
  const en=FD.filter(x=>x.tipo=='entrada'),sa=FD.filter(x=>x.tipo=='saida'),sd=sum(en)-sum(sa);
  const per=$('#dia').value?'Saldo do dia '+dBR($('#dia').value):$('#busca').value?'Saldo da busca':'Saldo do mês';
- const blk=(nome,k,cl)=>{const l=FD.filter(x=>x.escopo==k&&!(k=='empresa'&&x.caixa=='credito')),e=sum(l.filter(x=>x.tipo=='entrada'&&x.categoria!='saldo_inicial')),si=sum(l.filter(x=>x.categoria=='saldo_inicial')),s2=sum(l.filter(x=>x.tipo=='saida')),sd=e+si-s2;
-  return `<div class="box ${cl}"><div class="ln"><span class="tag ${k}">${nome}</span><small>${per}</small></div><div class="big ${sd>=0?'e':'s2'}">${brl(sd)}</div><div class="row"><div><small>Entradas</small><br><b class="e">${brl(e)}</b></div><div><small>Saídas</small><br><b class="s2">${brl(s2)}</b></div></div>${si?`<div class="ln"><span>Saldo inicial</span><b>${brl(si)}</b></div>`:''}${k=='empresa'?`<div class="ln"><span>Caixa da empresa</span><b class="${sd>=0?'e':'s2'}">${sd>=0?'no verde':'no vermelho'}</b></div>`:''}</div>`};
+ const blk=(nome,k,cl)=>{const l=(ALL||FD).filter(x=>x.escopo==k&&!(k=='empresa'&&x.caixa=='credito')),e=sum(l.filter(x=>x.tipo=='entrada'&&x.categoria!='saldo_inicial')),si=sum(l.filter(x=>x.categoria=='saldo_inicial')),s2=sum(l.filter(x=>x.tipo=='saida')),sd=e+si-s2;
+  return `<div class="box ${cl}"><div class="ln"><span class="tag ${k}">${nome}</span><small>${ALL?'Saldo acumulado':per}</small></div><div class="big ${sd>=0?'e':'s2'}">${brl(sd)}</div><div class="row"><div><small>Entradas</small><br><b class="e">${brl(e)}</b></div><div><small>Saídas</small><br><b class="s2">${brl(s2)}</b></div></div>${si?`<div class="ln"><span>Saldo inicial</span><b>${brl(si)}</b></div>`:''}${k=='empresa'?`<div class="ln"><span>Caixa da empresa</span><b class="${sd>=0?'e':'s2'}">${sd>=0?'no verde':'no vermelho'}</b></div>`:''}</div>`};
  $('#fsal').innerHTML=(MAE?'':'<div class="duo">'+blk('Empresa · caixa','empresa','emp')+credBox()+'</div>')+fatBox()+blk('Casa','casa','');
  if(['semana','ano','contador'].includes(VW))return especial();
  let L=FD,h='';
