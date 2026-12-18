@@ -222,9 +222,24 @@ function mostrar(j){pend=j;QP['#txt']=j.acao=='pergunta';const r=$('#res');if(j.
  r.innerHTML=(j.acao=='lembrete'?`🔔 ${j.titulo}<br><small>${new Date(j.quando).toLocaleString('pt-BR')}</small>`:`<b class="${j.tipo=='entrada'?'e':'s2'}">${j.tipo=='entrada'?'Entrada':'Saída'} ${brl(j.valor)}</b><br>${j.escopo} · ${j.categoria||''} · ${j.loja||''} · ${j.forma||''}${j.caixa=='credito'?'<br><b>Crédito em loja: '+esc(j.cred_loja)+'</b>':''}${j.fatura?'<br><b>Cartão '+esc(j.cartao||'')+' · '+(j.parcelas||1)+'x · sai do caixa só ao pagar a fatura</b>':''}<br><small>${j.pessoa} · ${j.data}</small>`)+'<button id="ok">Confirmar</button>';
  $('#ok').onclick=salvar}
 function okV(v){return v=='entradas'||v=='saidas'||(!PAI&&(v=='resumo'||(!MAE&&SEC=='empresa'&&['semana','ano','contador'].includes(v))))}
-async function pedeFatura(j){let cs=[];try{const d=await todos(()=>sb.from('lancamentos').select('cartao').not('cartao','is',null));cs=[...new Set(d.map(x=>String(x.cartao||'').trim()).filter(Boolean))]}catch(e){}
- $('#res').innerHTML=`<b class="s2">Saída ${brl(Number(String(j.valor).replace(',','.'))||0)}</b><br>Compra no cartão de crédito. Ela fica na aba Cartões e só sai do caixa quando você pagar a fatura.<input id="fc_n" list="fc_l" placeholder="Qual cartão? (ex.: Nubank)" value="${esc(j.cartao||'')}"><datalist id="fc_l">${cs.map(n=>`<option value="${esc(n)}">`).join('')}</datalist><small>Parcelas (1 = uma vez só)</small><input id="fc_p" type="number" min="1" max="48" inputmode="numeric" value="${j.parcelas||1}"><button onclick="escFat()">Confirmar</button>`}
-function escFat(){if(!pend)return;const n=$('#fc_n').value.trim();if(!n)return alert('Informe qual é o cartão.');pend.cartao=n;pend.parcelas=Math.max(1,Math.min(48,parseInt($('#fc_p').value)||1));pend.fatura=true;mostrar(pend)}
+const CARTOES=['Itaú','Banco do Brasil','C6 Bank','BV Financeira','Cartão Mais','Santander'];
+const ALIAS_C={bb:'Banco do Brasil','banco do brasil':'Banco do Brasil',c6:'C6 Bank','c6 bank':'C6 Bank',itau:'Itaú','itau unibanco':'Itaú',bv:'BV Financeira','bv financeira':'BV Financeira','cartao mais':'Cartão Mais',mais:'Cartão Mais',santander:'Santander'};
+const canonCartao=n=>{n=String(n||'').trim();const k=norm(n).replace(/\s+/g,' ');return ALIAS_C[k]||CARTOES.find(c=>norm(c)==k)||n};
+function pickCartao(n){CHIPC=true;$('#fc_n').value=n;document.querySelectorAll('#fc_ch button').forEach(b=>b.classList.toggle('on',b.textContent==n))}
+async function pedeFatura(j){let cs=[];try{const d=await todos(()=>sb.from('lancamentos').select('cartao').not('cartao','is',null));cs=d.map(x=>canonCartao(x.cartao)).filter(Boolean)}catch(e){}
+ KC=[...new Set(cs)];CHIPC=false;cs=[...new Set([...CARTOES,...cs])];
+ $('#res').innerHTML=`<b class="s2">Saída ${brl(Number(String(j.valor).replace(',','.'))||0)}</b><br>Compra no cartão de crédito. Qual cartão? Ela fica no card desse cartão, na aba Cartões, e só sai do caixa quando você pagar a fatura.<div class="chips" id="fc_ch" style="flex-wrap:wrap">${cs.map(n=>`<button class="s${canonCartao(j.cartao)==n?' on':''}" onclick="pickCartao(this.textContent)">${esc(n)}</button>`).join('')}</div><input id="fc_n" oninput="CHIPC=false" placeholder="Outro cartão (digite o nome)" value="${esc(canonCartao(j.cartao||''))}"><small>Parcelas (1 = uma vez só)</small><input id="fc_p" type="number" min="1" max="48" inputmode="numeric" value="${j.parcelas||1}"><button onclick="escFat()">Confirmar</button>`}
+let KC=[],CHIPC=false,QS=[];
+const lev=(a,b)=>{const d=Array.from({length:a.length+1},(_,i)=>[i,...Array(b.length).fill(0)]);for(let j=1;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]==b[j-1]?0:1));return d[a.length][b.length]};
+const simC=(a,b)=>{const x=norm(a),y=norm(b);if(!x||!y)return false;return x.includes(y)||y.includes(x)||lev(x,y)<=2||(x.split(' ')[0].length>=3&&x.split(' ')[0]==y.split(' ')[0])};
+function usaCartao(c){if(!pend)return;pend.cartao=c;pend.fatura=true;mostrar(pend)}
+function usaQS(i){usaCartao(QS[i])}
+function escFat(){if(!pend)return;const n=$('#fc_n').value.trim();if(!n)return alert('Informe qual é o cartão.');const c=canonCartao(n);pend.parcelas=Math.max(1,Math.min(48,parseInt($('#fc_p').value)||1));
+ if(KC.some(k=>norm(k)==norm(c)))return usaCartao(KC.find(k=>norm(k)==norm(c)));
+ const par=KC.filter(k=>simC(k,c));
+ if(par.length){QS=[...par,c];$('#res').innerHTML=`Você digitou <b>${esc(c)}</b>. Já existe cartão parecido:<div class="row" style="flex-wrap:wrap">${par.map((k,i)=>`<button onclick="usaQS(${i})">É o mesmo: ${esc(k)}</button>`).join('')}<button class="s" onclick="usaQS(${par.length})">É outro cartão (criar ${esc(c)})</button></div>`;return}
+ if(!CHIPC){QS=[c];$('#res').innerHTML=`Ainda não existe nenhum cartão <b>${esc(c)}</b>. Tem certeza que é esse? Pode ser outro banco.<div class="row"><button onclick="usaQS(0)">Sim, criar ${esc(c)}</button><button class="s" onclick="pedeFatura(pend)">Voltar</button></div>`;return}
+ usaCartao(c)}
 function pedeCaixa(j){const ent=/entr/.test(norm(j.tipo));
  $('#res').innerHTML=`<b class="${ent?'e':'s2'}">${ent?'Entrada':'Saída'} ${brl(Number(String(j.valor).replace(',','.'))||0)}</b><br>${ent?'Entrou no caixa da empresa ou em crédito em loja?':'Saiu do caixa da empresa ou do crédito em loja?'}<div class="row"><button onclick="escCx('caixa')">Caixa da empresa</button><button onclick="escCx('credito')">Crédito em loja</button></div>`}
 async function escCx(k){if(!pend)return;if(k=='caixa'){pend.caixa='caixa';return mostrar(pend)}
@@ -660,7 +675,7 @@ const mAdd=(ym,n)=>{let[y,m]=ym.split('-').map(Number);m+=n;y+=Math.floor((m-1)/
 const mDif=(a,b)=>{const[y1,m1]=a.split('-').map(Number),[y2,m2]=b.split('-').map(Number);return(y2-y1)*12+m2-m1};
 const MN=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const mLb=ym=>MN[+ym.slice(5,7)-1]+'/'+ym.slice(0,4);
-const cnome=x=>String(x.cartao||'').trim()||'Sem cartão';
+const cnome=x=>canonCartao(x.cartao)||'Sem cartão';
 function parc(x,ym){const n=Math.max(1,Number(x.parcelas)||1),k=mDif((x.data||'').slice(0,7),ym)+1;return{n,k,v:Number(x.valor)/n,on:k>=1&&k<=n}}
 async function cart(){const o=$('#cart_o');o.textContent='Carregando…';$('#cm_l').textContent='Fatura de '+mLb(CM);
  try{CC=await todos(()=>sb.from('lancamentos').select('*').eq('caixa','fatura').order('data',{ascending:false}));CPG=await todos(()=>sb.from('lancamentos').select('*').eq('categoria','fatura_cartao').order('data',{ascending:false}))}catch(e){o.textContent=e.message;return}
@@ -676,7 +691,7 @@ async function cart(){const o=$('#cart_o');o.textContent='Carregando…';$('#cm_
   ${fm?`<div class="ln"><span>· Empresa</span><b>${brl(fe)}</b></div><div class="ln"><span>· Casa</span><b>${brl(fc)}</b></div>`:''}
   <div class="ln"><span>Pago nesta fatura</span><b class="e">${brl(pm)}</b></div>${fm>pm+.005?`<div class="ln"><span>Falta pagar</span><b class="s2">${brl(fm-pm)}</b></div>`:''}
   <button class="s" onclick="pagaCart('${esc(n).replace(/'/g,"\\'")}')">Pagar fatura do ${esc(n)}</button>
-  <details open><summary>Compras desta fatura (${ativas.length})</summary>${ativas.map(a=>lin(a.x,a.p)).join('')||'<small>Nenhuma parcela neste mês.</small>'}</details>
+  <details><summary>Compras desta fatura (${ativas.length})</summary>${ativas.map(a=>lin(a.x,a.p)).join('')||'<small>Nenhuma parcela neste mês.</small>'}</details>
   <details><summary>Todas as compras (${cs.length})</summary>${cs.map(x=>lin(x,parc(x,CM))).join('')}</details>
   <details><summary>Pagamentos feitos (${ps.length})</summary>${ps.map(x=>`<div class="ln"><span>${dBR(x.data)} · fatura ${x.fat_mes?mLb(x.fat_mes):''}<br><small>sai do caixa ${x.escopo=='casa'?'da casa':'da empresa'}</small></span><b class="e">${brl(x.valor)}</b></div>`).join('')||'<small>Nenhum pagamento.</small>'}</details></div>`}).join('')}
 function edCompra(id){const x=CC.find(v=>v.id==id);if(!x)return;const c=prompt('Qual cartão?',x.cartao||'');if(c===null)return;const n=prompt('Quantas parcelas?',x.parcelas||1);if(n===null)return;
